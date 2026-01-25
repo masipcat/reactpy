@@ -70,9 +70,17 @@ installer = "uv"
 [project.scripts]
 reactpy = "reactpy._console.cli:entry_point"
 
+[tool.hatch.build.hooks.build-scripts]
+dependencies = ["bun"]
+
 [[tool.hatch.build.hooks.build-scripts.scripts]]
-commands = []
-artifacts = []
+commands = [
+  'bun install --cwd "src/js"',
+  'hatch run javascript:build'
+]
+artifacts = [
+  "src/reactpy/static/**"
+]
 
 #############################
 # >>> Hatch Test Runner <<< #
