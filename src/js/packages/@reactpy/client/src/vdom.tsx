@@ -1,6 +1,5 @@
-import type { ReactPyClientInterface } from "./types";
 import eventToObject from "event-to-object";
-import * as preact from "preact";
+import { Fragment } from "preact";
 import type {
   ReactPyVdom,
   ReactPyVdomImportSource,
@@ -10,11 +9,13 @@ import type {
   ReactPyModuleBinding,
   ImportSourceBinding,
 } from "./types";
+import { infer_bind_from_environment } from "./bind";
 import log from "./logger";
+import type { ReactPyClient } from "./client";
 
 export async function loadImportSource(
   vdomImportSource: ReactPyVdomImportSource,
-  client: ReactPyClientInterface,
+  client: ReactPyClient,
 ): Promise<BindImportSource> {
   let module: ReactPyModule;
   if (vdomImportSource.sourceType === "URL") {
@@ -25,11 +26,7 @@ export async function loadImportSource(
 
   let { bind } = module;
   if (typeof bind !== "function") {
-    console.debug(
-      "Using generic ReactJS binding for components in module",
-      module,
-    );
-    bind = generic_reactjs_bind;
+    bind = await infer_bind_from_environment();
   }
 
   return (node: HTMLElement) => {
@@ -65,7 +62,7 @@ export async function loadImportSource(
 }
 
 function createImportSourceElement(props: {
-  client: ReactPyClientInterface;
+  client: ReactPyClient;
   module: ReactPyModule;
   binding: ReactPyModuleBinding;
   model: ReactPyVdom;
@@ -97,7 +94,7 @@ function createImportSourceElement(props: {
       }
     }
   } else {
-    type = props.model.tagName;
+    type = props.model.tagName === "" ? Fragment : props.model.tagName;
   }
   return props.binding.create(
     type,
@@ -184,7 +181,7 @@ export function createChildren<Child>(
 
 export function createAttributes(
   model: ReactPyVdom,
-  client: ReactPyClientInterface,
+  client: ReactPyClient,
 ): { [key: string]: any } {
   return Object.fromEntries(
     Object.entries({
@@ -207,7 +204,7 @@ export function createAttributes(
 }
 
 function createEventHandler(
-  client: ReactPyClientInterface,
+  client: ReactPyClient,
   name: string,
   { target, preventDefault, stopPropagation }: ReactPyVdomEventHandler,
 ): [string, () => void] {
@@ -263,21 +260,10 @@ function createInlineJavaScript(
   return [name, wrappedExecutable];
 }
 
-function generic_reactjs_bind(node: HTMLElement) {
-  return {
-    create: (type: any, props: any, children?: any[]) =>
-      preact.createElement(type, props, ...(children || [])),
-    render: (element: any) => {
-      preact.render(element, node);
-    },
-    unmount: () => preact.render(null, node),
-  };
-}
-
 class ReactPyChild extends HTMLElement {
   mountPoint: HTMLDivElement;
   binding: ImportSourceBinding | null = null;
-  _client: ReactPyClientInterface | null = null;
+  _client: ReactPyClient | null = null;
   _model: ReactPyVdom | null = null;
   currentImportSource: ReactPyVdomImportSource | null = null;
 
@@ -291,7 +277,7 @@ class ReactPyChild extends HTMLElement {
     this.appendChild(this.mountPoint);
   }
 
-  set client(value: ReactPyClientInterface) {
+  set client(value: ReactPyClient) {
     this._client = value;
   }
 
@@ -324,7 +310,15 @@ class ReactPyChild extends HTMLElement {
 
       try {
         const bind = await loadImportSource(newImportSource, this._client);
-        if (this.isConnected) {
+        if (
+          this.isConnected &&
+          this.currentImportSource &&
+          isImportSourceEqual(this.currentImportSource, newImportSource)
+        ) {
+          const oldBinding = this.binding as ImportSourceBinding | null;
+          if (oldBinding) {
+            oldBinding.unmount();
+          }
           this.binding = bind(this.mountPoint);
           if (this.binding) {
             this.binding.render(this._model);

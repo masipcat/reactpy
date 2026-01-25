@@ -10,7 +10,7 @@ jobs:
         uses: ./.github/workflows/.hatch-run.yml
         with:
             job-name: "Publish to PyPI"
-            run-cmd: "hatch build --clean && hatch publish --yes"
+            run-cmd: "hatch run javascript:build && hatch build --clean && hatch publish --yes"
         secrets:
             pypi-username: ${{ secrets.PYPI_USERNAME }}
             pypi-password: ${{ secrets.PYPI_PASSWORD }}
@@ -21,8 +21,6 @@ jobs:
         with:
             job-name: "Publish to NPM"
             run-cmd: "hatch run javascript:publish_client"
-        secrets:
-            node-auth-token: ${{ secrets.NODE_AUTH_TOKEN }}
 
     publish-event-to-object:
         if: startsWith(github.event.release.name, 'event-to-object ')
@@ -30,5 +28,3 @@ jobs:
         with:
             job-name: "Publish to NPM"
             run-cmd: "hatch run javascript:publish_event_to_object"
-        secrets:
-            node-auth-token: ${{ secrets.NODE_AUTH_TOKEN }}

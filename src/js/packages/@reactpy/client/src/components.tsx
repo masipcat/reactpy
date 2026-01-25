@@ -1,18 +1,24 @@
 import { set as setJsonPointer } from "json-pointer";
-import type { ChangeEvent, MutableRefObject } from "preact/compat";
-import { createContext, createElement, Fragment, type JSX } from "preact";
+import type { MutableRefObject } from "preact/compat";
+import {
+  createContext,
+  createElement,
+  Fragment,
+  type JSX,
+  type TargetedEvent,
+} from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import type {
   ImportSourceBinding,
   ReactPyComponent,
   ReactPyVdom,
-  ReactPyClientInterface,
 } from "./types";
 import { createAttributes, createChildren, loadImportSource } from "./vdom";
+import type { ReactPyClient } from "./client";
 
-const ClientContext = createContext<ReactPyClientInterface>(null as any);
+const ClientContext = createContext<ReactPyClient>(null as any);
 
-export function Layout(props: { client: ReactPyClientInterface }): JSX.Element {
+export function Layout(props: { client: ReactPyClient }): JSX.Element {
   const currentModel: ReactPyVdom = useState({ tagName: "" })[0];
   const forceUpdate = useForceUpdate();
 
@@ -82,7 +88,7 @@ function UserInputElement({ model }: { model: ReactPyVdom }): JSX.Element {
 
   const givenOnChange = props.onChange;
   if (typeof givenOnChange === "function") {
-    props.onChange = (event: ChangeEvent<any>) => {
+    props.onChange = (event: TargetedEvent<any>) => {
       // immediately update the value to give the user feedback
       if (event.target) {
         setValue((event.target as HTMLInputElement).value);
@@ -175,14 +181,18 @@ function useImportSource(model: ReactPyVdom): MutableRefObject<any> {
   const mountPoint = useRef<HTMLElement>(null);
   const client = useContext(ClientContext);
   const [binding, setBinding] = useState<ImportSourceBinding | null>(null);
+  const bindingSource = useRef<string | null>(null);
 
   useEffect(() => {
     let unmounted = false;
+    let currentBinding: ImportSourceBinding | null = null;
 
     if (vdomImportSource) {
       loadImportSource(vdomImportSource, client).then((bind) => {
         if (!unmounted && mountPoint.current) {
-          setBinding(bind(mountPoint.current));
+          currentBinding = bind(mountPoint.current);
+          bindingSource.current = vdomImportSourceJsonString;
+          setBinding(currentBinding);
         }
       });
     }
@@ -190,11 +200,11 @@ function useImportSource(model: ReactPyVdom): MutableRefObject<any> {
     return () => {
       unmounted = true;
       if (
-        binding &&
+        currentBinding &&
         vdomImportSource &&
         !vdomImportSource.unmountBeforeUpdate
       ) {
-        binding.unmount();
+        currentBinding.unmount();
       }
     };
   }, [client, vdomImportSourceJsonString, setBinding, mountPoint.current]);
@@ -202,6 +212,9 @@ function useImportSource(model: ReactPyVdom): MutableRefObject<any> {
   // this effect must run every time in case the model has changed
   useEffect(() => {
     if (!(binding && vdomImportSource)) {
+      return;
+    }
+    if (bindingSource.current !== vdomImportSourceJsonString) {
       return;
     }
     binding.render(model);
